@@ -19,6 +19,17 @@ Static string-grepping over bundled JavaScript is fast but nearly blind — it c
 
 The goal is simple: turn opaque JavaScript into precise, actionable facts about a target's real HTTP surface.
 
+## Install as a standalone CLI
+
+`jstangle` ships inside Vigolium, but you can also install it on its own as a
+standalone CLI:
+
+```bash
+npm install -g @vigolium/jstangle
+```
+
+This puts a `jstangle` command on your `PATH`. See [CLI](#cli) for usage.
+
 ## Build and test
 
 From the Vigolium repository root:
