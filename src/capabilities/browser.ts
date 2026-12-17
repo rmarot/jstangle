@@ -131,21 +131,61 @@ function looksSensitiveMessage(node: t.Node | null | undefined): boolean {
   return /(?:token|secret|auth|cookie|session|password|credential|apiKey|user|account|profile|personal)/i.test(generate(node));
 }
 
-function routeObject(path: NodePath<t.ObjectExpression>, context: AnalysisContext): ClientRouteFact | undefined {
+/** A router entry, before its path is joined to its parents'. */
+interface RouteEntry {
+  fact: ClientRouteFact;
+  /** The path as written: relative to the parent route unless it starts with /. */
+  rendered: string;
+  /** Emitted: an empty path or a wildcard only carries children. */
+  emit: boolean;
+  /** The route object whose `children` array holds this one. */
+  parent?: t.ObjectExpression;
+  /** The webpack module whose factory defines this route. */
+  module?: string;
+  /** The webpack modules its loadChildren or loadComponent loads. */
+  lazyModules: string[];
+  node: t.ObjectExpression;
+}
+
+/** The id of the webpack module whose factory holds a node: `{34449:(e,t,n)=>{...}}`. */
+function webpackModuleOf(path: NodePath): string | undefined {
+  for (let current = path.parentPath; current; current = current.parentPath) {
+    if (!current.isFunction()) continue;
+    const holder = current.parentPath;
+    if (!holder?.isObjectProperty() || holder.node.value !== current.node || current.node.params.length > 3) continue;
+    const key = holder.node.key;
+    if (t.isNumericLiteral(key)) return String(key.value);
+    if (t.isStringLiteral(key) && /^\d+$/.test(key.value)) return key.value;
+  }
+  return undefined;
+}
+
+/** The webpack modules a lazy loader requires: `n.e(2756).then(n.bind(n, 5569))`, `() => n(5569)`. */
+function lazyModulesOf(generated: string): string[] {
+  const ids = new Set<string>();
+  for (const match of generated.matchAll(/\.bind\(\s*[\w$]+\s*,\s*(\d+)\s*\)/g)) ids.add(match[1]);
+  for (const match of generated.matchAll(/(?:=>|return)\s*[\w$]+\((\d+)\)/g)) ids.add(match[1]);
+  return [...ids];
+}
+
+function routeObject(path: NodePath<t.ObjectExpression>, context: AnalysisContext): RouteEntry | undefined {
   const properties = new Map<string, t.ObjectProperty>();
   for (const property of path.node.properties) {
     if (!t.isObjectProperty(property)) continue;
     const name = t.isIdentifier(property.key) ? property.key.name : t.isStringLiteral(property.key) ? property.key.value : '';
     if (name) properties.set(name, property);
   }
-  const pathProperty = properties.get('path') ?? properties.get('id');
+  // An id names the route only beside pattern, page, or endpoint: in a
+  // menu entry ({id: 'jobs', url: '/archive/jobs', component: 'ltfs'}) it is
+  // a key, not a path.
+  const byID = !properties.has('path') && properties.has('id') && ['pattern', 'page', 'endpoint'].some((name) => properties.has(name));
+  const pathProperty = byID ? properties.get('id') : properties.get('path');
   if (!pathProperty) return undefined;
-  const hasRouterSignal = ['component', 'element', 'children', 'loadChildren', 'loadComponent', 'redirectTo', 'beforeEnter', 'canActivate']
-    .some((name) => properties.has(name)) ||
-    (properties.has('id') && ['pattern', 'page', 'endpoint'].some((name) => properties.has(name)));
+  const hasRouterSignal = byID || ['component', 'element', 'children', 'loadChildren', 'loadComponent', 'redirectTo', 'beforeEnter', 'canActivate']
+    .some((name) => properties.has(name));
   if (!hasRouterSignal) return undefined;
   const rendered = stringValue(pathProperty.value);
-  if (!rendered || rendered === '*') return undefined;
+  if (rendered === undefined) return undefined;
   let routeType: ClientRouteFact['routeType'] = rendered.startsWith('/api/') ? 'api' : 'page';
   if (properties.has('redirectTo')) routeType = 'redirect';
   if (properties.has('loadChildren') || properties.has('loadComponent')) routeType = 'lazy';
@@ -155,21 +195,88 @@ function routeObject(path: NodePath<t.ObjectExpression>, context: AnalysisContex
     : [];
   const lazyProperty = properties.get('loadChildren') ?? properties.get('loadComponent');
   let lazyAsset: ValueTemplate | undefined;
+  let lazyModules: string[] = [];
   if (lazyProperty) {
     const generated = generate(lazyProperty.value);
     const match = generated.match(/import\(["']([^"']+)["']\)/);
     if (match) lazyAsset = valueTemplate(match[1]);
+    lazyModules = lazyModulesOf(generated);
+  }
+  let parent: t.ObjectExpression | undefined;
+  const list = path.parentPath;
+  const holder = list?.parentPath;
+  if (list?.isArrayExpression() && holder?.isObjectProperty() && t.isIdentifier(holder.node.key, { name: 'children' }) &&
+      holder.parentPath?.isObjectExpression()) {
+    parent = holder.parentPath.node;
   }
   return {
-    kind: 'clientRoute', id: hashId('route', rendered, routeType), path: valueTemplate(rendered), routeType,
-    ...(guards.length ? { guards } : {}), ...(lazyAsset ? { lazyAsset } : {}),
-    provenance: locationProvenance(path, context, 'router-config', 'high'),
+    fact: {
+      kind: 'clientRoute', id: hashId('route', rendered, routeType), path: valueTemplate(rendered), routeType,
+      ...(guards.length ? { guards } : {}), ...(lazyAsset ? { lazyAsset } : {}),
+      provenance: locationProvenance(path, context, 'router-config', 'high'),
+    },
+    rendered,
+    emit: rendered !== '' && rendered !== '*' && rendered !== '**',
+    parent, module: webpackModuleOf(path), lazyModules, node: path.node,
   };
+}
+
+const MAX_ROUTE_PATHS = 16;
+
+function joinRoute(parent: string, child: string): string {
+  if (!parent) return child;
+  if (!child) return parent;
+  return `${parent.replace(/\/+$/, '')}/${child.replace(/^\/+/, '')}`;
+}
+
+/**
+ * Writes each route with the paths of the routes above it: the route whose
+ * `children` holds it, or, for the top routes of a webpack module, each
+ * route whose lazy loader requires that module (Angular's
+ * `{path: 'auth', loadChildren: () => n.e(1).then(n.bind(n, 34449))}`
+ * mounts the `ROUTES` that module 34449 exports under `auth`).
+ */
+function emitRoutes(entries: RouteEntry[], context: AnalysisContext): void {
+  const byNode = new Map<t.ObjectExpression, RouteEntry>();
+  const mounts = new Map<string, RouteEntry[]>();
+  for (const entry of entries) {
+    for (const id of entry.lazyModules) mounts.set(id, [...(mounts.get(id) ?? []), entry]);
+  }
+  for (const entry of entries) byNode.set(entry.node, entry);
+  const memo = new Map<RouteEntry, string[]>();
+  const fullPaths = (entry: RouteEntry, seen: Set<RouteEntry>): string[] => {
+    const known = memo.get(entry);
+    if (known) return known;
+    let paths = [entry.rendered];
+    if (!entry.rendered.startsWith('/') && !seen.has(entry)) {
+      seen.add(entry);
+      const parent = entry.parent ? byNode.get(entry.parent) : undefined;
+      const above = parent ? [parent] : (entry.module ? mounts.get(entry.module) ?? [] : []).filter((mount) => mount.module !== entry.module);
+      if (above.length) {
+        paths = [...new Set(above.flatMap((route) => fullPaths(route, seen)).map((prefix) => joinRoute(prefix, entry.rendered)))]
+          .slice(0, MAX_ROUTE_PATHS);
+      }
+      seen.delete(entry);
+    }
+    memo.set(entry, paths);
+    return paths;
+  };
+  for (const entry of entries) {
+    if (!entry.emit) continue;
+    for (const full of fullPaths(entry, new Set())) {
+      if (!full || full === entry.rendered) {
+        if (full) context.addClientRoute(entry.fact);
+        continue;
+      }
+      context.addClientRoute({ ...entry.fact, id: hashId('route', full, entry.fact.routeType), path: valueTemplate(full) });
+    }
+  }
 }
 
 export function analyzeBrowserCapabilities(ast: ParseResult<t.File>, context: AnalysisContext): void {
   const socketBindings = new Map<string, WebSocketFact>();
   const eventSourceBindings = new Map<string, EventSourceFact>();
+  const routes: RouteEntry[] = [];
 
   traverse(ast, {
 	AssignmentExpression(path) {
@@ -220,7 +327,7 @@ export function analyzeBrowserCapabilities(ast: ParseResult<t.File>, context: An
     ObjectExpression(path) {
       if (context.has('clientRoutes')) {
         const route = routeObject(path, context);
-        if (route) context.addClientRoute(route);
+        if (route) routes.push(route);
       }
     },
     JSXOpeningElement(path) {
@@ -385,4 +492,5 @@ export function analyzeBrowserCapabilities(ast: ParseResult<t.File>, context: An
       }
     },
   });
+  emitRoutes(routes, context);
 }

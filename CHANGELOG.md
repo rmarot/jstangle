@@ -5,6 +5,35 @@ All notable changes to `jstangle` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1-fork.1] - 2026-12-17
+
+Routes of a minified Angular bundle with a generated API client were lost:
+the scan aborted, the generated client went unrecognized, and child routes
+lost their parents.
+
+### Fixed
+
+- A template placeholder named like an `Object.prototype` member
+  (`${x.constructor}`, `${o.hasOwnProperty}`) aborted the whole scan with
+  `byLast.slice is not a function`: the tracked variables map has no
+  prototype now.
+- A router entry's `id` is its path only beside `pattern`, `page`, or
+  `endpoint`; a menu entry such as `{id, url, component}` is no route.
+- A route inside a parent's `children` is written with the parent's path
+  (`system/volumes`), and the top routes of a webpack module with the path
+  of the route whose `loadChildren` or `loadComponent` requires that module
+  (`auth/login`). Empty paths and `**` carry children and are not emitted.
+
+### Added
+
+- openapi-generator clients are detected after minification, by the
+  `Required parameter ... was null or undefined when calling` checks they
+  write before each call.
+- `"/x/{id}".replace("{id}", v)` and `.replace("{".concat("id", "}"), v)`
+  resolve to `/x/${id}` instead of an unknown call.
+- A request config object whose URL key is `path`, `endpoint`, or `uri`
+  beside a literal HTTP `method` is read as a request.
+
 ## [0.2.0] - 2026-09-20
 
 Large bundles are recovered instead of rejected. A script dense enough to

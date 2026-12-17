@@ -380,6 +380,36 @@ export function resolveFromScope(
   return node;
 }
 
+
+/**
+ * A string the code writes with literals alone: "a", "{" + "id" + "}",
+ * "{".concat("id", "}"). Undefined for anything else.
+ */
+function staticString(node: t.Node | null | undefined): string | undefined {
+  if (!node) return undefined;
+  if (t.isStringLiteral(node)) return node.value;
+  if (t.isTemplateLiteral(node) && node.expressions.length === 0) return node.quasis[0]?.value.cooked ?? undefined;
+  if (t.isBinaryExpression(node) && node.operator === "+") {
+    const left = staticString(node.left);
+    const right = staticString(node.right);
+    return left === undefined || right === undefined ? undefined : left + right;
+  }
+  if (
+    t.isCallExpression(node) &&
+    t.isMemberExpression(node.callee) &&
+    t.isIdentifier(node.callee.property, { name: "concat" })
+  ) {
+    let out = staticString(node.callee.object);
+    for (const arg of node.arguments) {
+      const part = staticString(arg as t.Node);
+      if (out === undefined || part === undefined) return undefined;
+      out += part;
+    }
+    return out;
+  }
+  return undefined;
+}
+
 /**
  * Resolve an AST node to string value(s).
  * Returns array of strings to support multiple values (e.g., from conditionals).
@@ -511,6 +541,23 @@ export function resolveValue(
       const arg = node.arguments[0];
       if (arg && t.isObjectExpression(arg)) {
         return [objectToJSON(arg, trackedVars)];
+      }
+    }
+
+    // "/items/{id}".replace("{id}", encodeURIComponent(id)): generated API
+    // clients fill path parameters this way. The replaced part becomes the
+    // placeholder ${id}; the rest of the URL is kept.
+    if (
+      t.isMemberExpression(node.callee) &&
+      t.isIdentifier(node.callee.property, { name: "replace" }) &&
+      node.arguments.length === 2
+    ) {
+      const receiver = resolveValue(node.callee.object, trackedVars, context);
+      if (receiver.length > 0 && receiver.every((value) => !/^\$\{[^}]*\}$/.test(value))) {
+        const needle = staticString(node.arguments[0]);
+        if (needle === undefined) return receiver;
+        const name = needle.replace(/^[{:<]+|[}>]+$/g, "").replace(/[^\w$.-]/g, "") || "value";
+        return receiver.map((value) => value.split(needle).join(`\${${name}}`));
       }
     }
 

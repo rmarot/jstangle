@@ -59,6 +59,26 @@ function detectCurrentFunction(path: NodePath): string | undefined {
   return undefined;
 }
 
+const HTTP_METHOD = /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/i;
+
+/**
+ * The key of a request config object that holds its URL: `url`, or `path`,
+ * `endpoint`, or `uri` beside a literal HTTP `method`, as generated API
+ * clients write it (openapi-generator's typescript-fetch:
+ * `this.request({path: '/api/users/{id}', method: 'DELETE', query, body})`).
+ * Without the method, a `path` is a router entry, a file, or a property.
+ */
+function requestURLKey(config: t.ObjectExpression): string | undefined {
+  const keys = new Map<string, t.Node>();
+  for (const prop of config.properties) {
+    if (t.isObjectProperty(prop) && t.isIdentifier(prop.key)) keys.set(prop.key.name, prop.value);
+  }
+  if (keys.has('url')) return 'url';
+  const method = keys.get('method');
+  if (!method || !t.isStringLiteral(method) || !HTTP_METHOD.test(method.value)) return undefined;
+  return ['path', 'endpoint', 'uri'].find((key) => keys.has(key));
+}
+
 export function createGenericRequestPattern3Transform(
   analysisContext: AnalysisContext,
   ast: ParseResult<t.File> | null = null,
@@ -69,7 +89,7 @@ export function createGenericRequestPattern3Transform(
     tags: ['safe'],
     visitor() {
       const urlMatcher = m.objectProperty(
-        m.identifier('url'),
+        m.or(m.identifier('url'), m.identifier('path'), m.identifier('endpoint'), m.identifier('uri')),
         m.capture(m.or(
           m.stringLiteral(),
           m.templateLiteral(),
@@ -95,10 +115,12 @@ export function createGenericRequestPattern3Transform(
 
             const containingCall = path.findParent((parent) => parent.isCallExpression());
 
+            const urlKey = requestURLKey(path.node);
+            if (!urlKey) return;
             const urlValue = path.node.properties.find(prop =>
               t.isObjectProperty(prop) &&
               t.isIdentifier(prop.key) &&
-              prop.key.name === 'url'
+              prop.key.name === urlKey
             );
 
             if (!urlValue || !t.isObjectProperty(urlValue)) return;
@@ -160,7 +182,7 @@ export function createGenericRequestPattern3Transform(
                   } : {}),
                 };
 
-                const urlNode = findProperty(config, 'url');
+                const urlNode = findProperty(config, urlKey);
                 const urlResults = extractURL(urlNode, trackedVars, context);
 
                 for (const { url, queryParams } of urlResults) {

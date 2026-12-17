@@ -80,4 +80,34 @@ describe('modern HTTP client adapters', () => {
 		expect(origin?.client).toBe('openapi');
 		expect(origin?.provenance.extractor).toBe('openapi-generated-adapter');
 	});
+	test('extracts a minified openapi-generator client by its parameter checks', async () => {
+		const result = await jstangle(`
+		  class S extends B {
+			*deleteItemRaw(l, h) {
+			  if (null === l.id || void 0 === l.id) throw new L("id", "Required parameter requestParameters.id was null or undefined when calling deleteItem.");
+			  var m = yield this.request({path: "/api/2/items/{id}".replace("{".concat("id", "}"), encodeURIComponent(String(l.id))), method: "DELETE", headers: {}, query: {}}, h);
+			}
+			*createItemRaw(l, h) {
+			  var m = yield this.request({path: "/api/2/items", method: "POST", headers: {"Content-Type": "application/json"}, query: {}, body: ItemToJSON(l.item)}, h);
+			}
+		  }
+		`, { profile: 'endpoints' });
+		const methods = result.extractedRequests.filter((item) => item.url.startsWith('/api/2/items')).map((item) => `${item.method} ${item.url}`);
+		expect(methods).toEqual(expect.arrayContaining(['POST /api/2/items']));
+		expect(methods.some((item) => item.startsWith('DELETE /api/2/items/'))).toBe(true);
+		expect(methods.some((item) => item.startsWith('GET '))).toBe(false);
+	});
+
+	test('reads a request config whose URL key is path beside a literal method', async () => {
+		const result = await jstangle(`client.send({path: '/api/v1/jobs', method: 'PUT', body: {name: 'x'}});`, { profile: 'endpoints' });
+		expect(result.extractedRequests).toEqual(expect.arrayContaining([
+			expect.objectContaining({ url: '/api/v1/jobs', method: 'PUT' }),
+		]));
+	});
+
+	test('a placeholder named like an Object.prototype member does not abort the scan', async () => {
+		const result = await jstangle('const u = `${a.constructor}/users`; fetch(`${b.hasOwnProperty}/api/items`); fetch("/api/other");', { profile: 'endpoints' });
+		expect(result.diagnostics.filter((item) => item.severity === 'error')).toEqual([]);
+		expect(result.extractedRequests.map((item) => item.url)).toContain('/api/other');
+	});
 });

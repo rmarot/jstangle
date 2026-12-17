@@ -69,6 +69,34 @@ describe('protocol and browser capability packs', () => {
     expect(result.clientRoutes.find((route) => route.path.rendered === '/admin')?.lazyAsset?.rendered).toBe('./admin.routes.js');
   });
 
+  test('joins child routes to their parents, through children and webpack lazy modules', async () => {
+	const result = await jstangle(`
+	  (self.webpackChunk = self.webpackChunk || []).push([[1], {
+		100: (e, t, n) => {
+		  const routes = [
+			{path: '', component: Shell, children: [
+			  {path: 'archive/jobs', loadChildren: () => n.e(7).then(n.bind(n, 300))},
+			  {path: 'auth', loadChildren: () => Promise.resolve().then(n.bind(n, 200))},
+			  {path: 'system', component: System, children: [{path: 'volumes', component: Volumes}, {path: ':id', component: Node}]},
+			]},
+			{path: '**', component: NotFound},
+		  ];
+		  const menu = [{id: 'ltfs-jobs', url: '/archive/jobs', component: 'ltfs'}];
+		},
+		200: (e, t, n) => {
+		  class Login {}
+		  Login.ROUTES = [{path: 'login', component: Login}, {path: 'password-reset/:token', component: Reset}];
+		},
+	  }]);
+	`, { profile: 'discovery-lite' });
+	const paths = result.clientRoutes.map((route) => route.path.rendered);
+	expect(paths).toEqual(expect.arrayContaining(['archive/jobs', 'auth', 'system', 'system/volumes', 'system/:id', 'auth/login', 'auth/password-reset/:token']));
+	expect(paths).not.toContain('login');
+	expect(paths).not.toContain('volumes');
+	expect(paths).not.toContain('ltfs-jobs');
+	expect(paths).not.toContain('**');
+  });
+
   test('extracts Next, SvelteKit, middleware, and Ionic route signals', async () => {
 	const result = await jstangle(`
 	  self.__BUILD_MANIFEST = {'/dashboard':['static/chunks/dashboard.js']};

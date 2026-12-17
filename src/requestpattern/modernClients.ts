@@ -92,7 +92,9 @@ export function createModernClientTransform(
     ofetch: /(?:\bofetch\b|\$fetch\s*\()/.test(sourceCode),
     angular: /(?:HttpClient|@angular\/common\/http)/.test(sourceCode),
     superagent: /(?:\bsuperagent\b|from\s*["']superagent["'])/.test(sourceCode),
-	openapi: /(?:\bOpenAPI\b|\bBASE_PATH\b|new\s+Configuration\s*\(|(?:openapi|swagger)[-_ ]generated)/i.test(sourceCode),
+	// The last alternative is the check openapi-generator's TypeScript clients
+	// write before each call: a message, so it survives minification.
+	openapi: /(?:\bOpenAPI\b|\bBASE_PATH\b|new\s+Configuration\s*\(|(?:openapi|swagger)[-_ ]generated|Required parameter (?:requestParameters\.)?[\w$]+ was null or undefined when calling)/i.test(sourceCode),
   };
   const enabled = Object.values(detected).some(Boolean);
   const instances = new Map<string, ClientInstance>();
