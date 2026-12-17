@@ -1,6 +1,6 @@
 {
   "name": "@vigolium/jstangle",
-  "version": "0.2.1-fork.1",
+  "version": "0.2.1-fork.2",
   "description": "Deobfuscate, beautify, and AST-parse JavaScript bundles to extract hidden endpoints, API request shapes, and useful information — the JavaScript intelligence engine inside Vigolium",
   "keywords": [
     "vigolium",

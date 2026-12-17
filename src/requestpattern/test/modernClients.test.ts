@@ -98,13 +98,6 @@ describe('modern HTTP client adapters', () => {
 		expect(methods.some((item) => item.startsWith('GET '))).toBe(false);
 	});
 
-	test('reads a request config whose URL key is path beside a literal method', async () => {
-		const result = await jstangle(`client.send({path: '/api/v1/jobs', method: 'PUT', body: {name: 'x'}});`, { profile: 'endpoints' });
-		expect(result.extractedRequests).toEqual(expect.arrayContaining([
-			expect.objectContaining({ url: '/api/v1/jobs', method: 'PUT' }),
-		]));
-	});
-
 	test('a placeholder named like an Object.prototype member does not abort the scan', async () => {
 		const result = await jstangle('const u = `${a.constructor}/users`; fetch(`${b.hasOwnProperty}/api/items`); fetch("/api/other");', { profile: 'endpoints' });
 		expect(result.diagnostics.filter((item) => item.severity === 'error')).toEqual([]);

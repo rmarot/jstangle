@@ -5,7 +5,7 @@ All notable changes to `jstangle` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.1-fork.1] - 2026-12-17
+## [0.2.1-fork.2] - 2026-12-17
 
 Routes of a minified Angular bundle with a generated API client were lost:
 the scan aborted, the generated client went unrecognized, and child routes
@@ -31,8 +31,6 @@ lost their parents.
   write before each call.
 - `"/x/{id}".replace("{id}", v)` and `.replace("{".concat("id", "}"), v)`
   resolve to `/x/${id}` instead of an unknown call.
-- A request config object whose URL key is `path`, `endpoint`, or `uri`
-  beside a literal HTTP `method` is read as a request.
 
 ## [0.2.0] - 2026-09-20
 
