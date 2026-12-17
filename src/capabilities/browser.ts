@@ -244,6 +244,19 @@ function emitRoutes(entries: RouteEntry[], context: AnalysisContext): void {
   }
   for (const entry of entries) byNode.set(entry.node, entry);
   const memo = new Map<RouteEntry, string[]>();
+  const mountsOf = (entry: RouteEntry): RouteEntry[] =>
+    (entry.module ? mounts.get(entry.module) ?? [] : []).filter((mount) => mount.module !== entry.module);
+  // The module a relative route starts from when nothing in this file
+  // mounts it: another file's route loads it.
+  const startModule = (entry: RouteEntry, seen: Set<RouteEntry>): string | undefined => {
+    if (entry.rendered.startsWith('/') || seen.has(entry)) return undefined;
+    seen.add(entry);
+    const parent = entry.parent ? byNode.get(entry.parent) : undefined;
+    if (parent) return startModule(parent, seen);
+    const above = mountsOf(entry);
+    if (above.length) return above.map((mount) => startModule(mount, seen)).find((id) => id !== undefined);
+    return entry.module;
+  };
   const fullPaths = (entry: RouteEntry, seen: Set<RouteEntry>): string[] => {
     const known = memo.get(entry);
     if (known) return known;
@@ -251,7 +264,7 @@ function emitRoutes(entries: RouteEntry[], context: AnalysisContext): void {
     if (!entry.rendered.startsWith('/') && !seen.has(entry)) {
       seen.add(entry);
       const parent = entry.parent ? byNode.get(entry.parent) : undefined;
-      const above = parent ? [parent] : (entry.module ? mounts.get(entry.module) ?? [] : []).filter((mount) => mount.module !== entry.module);
+      const above = parent ? [parent] : mountsOf(entry);
       if (above.length) {
         paths = [...new Set(above.flatMap((route) => fullPaths(route, seen)).map((prefix) => joinRoute(prefix, entry.rendered)))]
           .slice(0, MAX_ROUTE_PATHS);
@@ -262,13 +275,21 @@ function emitRoutes(entries: RouteEntry[], context: AnalysisContext): void {
     return paths;
   };
   for (const entry of entries) {
-    if (!entry.emit) continue;
+    // An empty path that loads a module is written for its mounts only.
+    const mountOnly = !entry.emit && entry.rendered === '' && entry.lazyModules.length > 0;
+    if (!entry.emit && !mountOnly) continue;
+    const module = startModule(entry, new Set());
+    const extra = {
+      ...(module !== undefined ? { module } : {}),
+      ...(entry.lazyModules.length ? { mounts: entry.lazyModules } : {}),
+    };
     for (const full of fullPaths(entry, new Set())) {
-      if (!full || full === entry.rendered) {
-        if (full) context.addClientRoute(entry.fact);
+      if (!full && !mountOnly) continue;
+      if (full === entry.rendered) {
+        context.addClientRoute({ ...entry.fact, ...extra });
         continue;
       }
-      context.addClientRoute({ ...entry.fact, id: hashId('route', full, entry.fact.routeType), path: valueTemplate(full) });
+      context.addClientRoute({ ...entry.fact, ...extra, id: hashId('route', full, entry.fact.routeType), path: valueTemplate(full) });
     }
   }
 }

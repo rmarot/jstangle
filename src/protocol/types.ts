@@ -233,6 +233,14 @@ export interface ClientRouteFact {
   routeType: 'page' | 'api' | 'redirect' | 'lazy' | 'unknown';
   guards?: string[];
   lazyAsset?: ValueTemplate;
+  /**
+   * The webpack module whose routes this one starts from, when no route of
+   * the same file loads that module: a lazy module's routes, mounted from
+   * another file. Its path is relative to the routes that load the module.
+   */
+  module?: string;
+  /** The webpack modules this route's loadChildren or loadComponent loads. */
+  mounts?: string[];
   provenance: Provenance;
 }
 

@@ -5,6 +5,14 @@ All notable changes to `jstangle` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1-fork.3] - 2026-12-17
+
+- A client route tells the webpack module whose routes it starts from
+  (`module`) when no route of its file loads that module, and the modules
+  its loadChildren or loadComponent loads (`mounts`): a lazy module's
+  routes, read in their own chunk, can be joined to the route that loads
+  them in another file.
+
 ## [0.2.1-fork.2] - 2026-12-17
 
 Routes of a minified Angular bundle with a generated API client were lost:
