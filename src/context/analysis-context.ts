@@ -1,4 +1,5 @@
 import type { ExtractedRequest } from '../requestpattern/types';
+import type { RequestEmission } from '../requestpattern/utils';
 import type { TracebackResult } from '../traceback/tracebackVariables';
 import type {
   AnalysisCapability,
@@ -166,6 +167,8 @@ export class AnalysisContext {
   readonly stageMetrics: StageMetric[] = [];
   readonly requests: ExtractedRequest[] = [];
   readonly requestOrigins: RequestOrigin[] = [];
+  /** Low-confidence hints, emitted after every request extractor has run. */
+  readonly pendingEndpointHints: Array<{ request: ExtractedRequest; emission: RequestEmission }> = [];
   readonly requestPatterns: RequestPatternRecord[] = [];
   readonly pendingRequestEvidence: Array<{
     patternType: string;

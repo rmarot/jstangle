@@ -5,6 +5,18 @@ All notable changes to `jstangle` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Low-confidence hints for addresses that no client call was seen to use: a path
+  kept in a variable (also after a computed prefix), an address assigned to a
+  form's `action` or to the page's location, and links and forms in HTML built as
+  text. They are reported as `endpoint-variable-hint`, `form-action-hint`,
+  `page-navigation-hint` and `html-markup-hint`, and are dropped when a request
+  to the same address is already known. A hint found again by the per-module
+  bundle scan stays `low`.
+
 ## [0.2.0] - 2026-09-20
 
 Large bundles are recovered instead of rejected. A script dense enough to

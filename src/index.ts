@@ -38,6 +38,7 @@ import { appendExtractedRequest, flushPendingPatterns, getExtractedRequests } fr
 import { createVariableContainsURLTransform } from './requestpattern/variableContainsURL';
 import { createXhrRequestTransform } from './requestpattern/xhrRequest';
 import { createModernClientTransform } from './requestpattern/modernClients';
+import { createEndpointHintTransform, flushEndpointHints, isEndpointHint, queueEndpointHint } from './requestpattern/endpointHints';
 import type {
   AnalysisCapability,
   AnalysisProfile,
@@ -302,7 +303,14 @@ async function scanBundleModules(
       debug('jstangle:bundle-module')('module scan failed: %s', mod.path, err);
       continue;
     }
-    for (const request of sub.extractedRequests) {
+    for (const [index, request] of sub.extractedRequests.entries()) {
+      // A hint stays a hint: unpacking the module that holds it proves nothing more.
+      if (isEndpointHint(sub.analysisContext.requestOrigins[index]?.provenance.extractor)) {
+        queueEndpointHint(context, request, {
+          extractor: 'bundle-module', modulePath: mod.path, client: 'bundle', confidence: 'low',
+        });
+        continue;
+      }
       appendExtractedRequest(context, request, {
         extractor: 'bundle-module', modulePath: mod.path, client: 'bundle', confidence: 'medium',
       });
@@ -508,6 +516,7 @@ export async function jstangle(
         createGenericRequestPattern3Transform(context, ast, code),
         createGenericRequestPattern4Transform(context, ast, code),
         createVariableContainsURLTransform(context, ast, code),
+        createEndpointHintTransform(context),
       ] as Transform<unknown>[]);
     },
     // Unpack the bundle and re-scan each recovered module independently, merging
@@ -603,22 +612,6 @@ export async function jstangle(
     normalized.onProgress((100 / stages.length) * (i + 1));
   }
 
-  // A rescue that found something turns a dead run into a real, if incomplete,
-  // one. `partial` is the honest status: the per-module view is real, the
-  // whole-file view (cross-module base-URL resolution, DOM flows) never ran.
-  const rescued = context.astBudgetRejected && context.requests.length > 0;
-  if (rescued) {
-    const modulePaths = new Set(
-      context.requestOrigins.flatMap((origin) => origin.provenance.modulePath ?? []),
-    );
-    context.addDiagnostic({
-      type: 'diagnostic', severity: 'warning', stage: 'bundleModuleScan',
-      code: 'ast_budget_recovered_by_module_scan',
-      message: `Whole-file AST exceeded the node budget; recovered ${context.requests.length} endpoint(s) from ${modulePaths.size} unpacked module(s)`,
-      recoverable: true,
-    });
-  }
-
   // getWebpackExtractedRequests reads tracked-variable state produced by the
   // whole-file traversal, which never runs when the parse failed.
   if (context.has('endpoints') && !context.failed) {
@@ -636,6 +629,24 @@ export async function jstangle(
         extractor: 'webpack-cross-module', client: 'bundle', confidence: 'medium',
       });
     }
+  }
+
+  if (context.has('endpoints')) flushEndpointHints(context);
+
+  // A rescue that found something turns a dead run into a real, if incomplete,
+  // one. `partial` is the honest status: the per-module view is real, the
+  // whole-file view (cross-module base-URL resolution, DOM flows) never ran.
+  const rescued = context.astBudgetRejected && context.requests.length > 0;
+  if (rescued) {
+    const modulePaths = new Set(
+      context.requestOrigins.flatMap((origin) => origin.provenance.modulePath ?? []),
+    );
+    context.addDiagnostic({
+      type: 'diagnostic', severity: 'warning', stage: 'bundleModuleScan',
+      code: 'ast_budget_recovered_by_module_scan',
+      message: `Whole-file AST exceeded the node budget; recovered ${context.requests.length} endpoint(s) from ${modulePaths.size} unpacked module(s)`,
+      recoverable: true,
+    });
   }
 
   if (context.has('requestEvidence') && !context.failed) flushPendingPatterns(context);
