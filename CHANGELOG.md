@@ -17,6 +17,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to the same address is already known. A hint found again by the per-module
   bundle scan stays `low`.
 
+## [0.2.1-fork.3] - 2026-12-17
+
+- A client route tells the webpack module whose routes it starts from
+  (`module`) when no route of its file loads that module, and the modules
+  its loadChildren or loadComponent loads (`mounts`): a lazy module's
+  routes, read in their own chunk, can be joined to the route that loads
+  them in another file.
+
+## [0.2.1-fork.2] - 2026-12-17
+
+Routes of a minified Angular bundle with a generated API client were lost:
+the scan aborted, the generated client went unrecognized, and child routes
+lost their parents.
+
+### Fixed
+
+- A template placeholder named like an `Object.prototype` member
+  (`${x.constructor}`, `${o.hasOwnProperty}`) aborted the whole scan with
+  `byLast.slice is not a function`: the tracked variables map has no
+  prototype now.
+- A router entry's `id` is its path only beside `pattern`, `page`, or
+  `endpoint`; a menu entry such as `{id, url, component}` is no route.
+- A route inside a parent's `children` is written with the parent's path
+  (`system/volumes`), and the top routes of a webpack module with the path
+  of the route whose `loadChildren` or `loadComponent` requires that module
+  (`auth/login`). Empty paths and `**` carry children and are not emitted.
+
+### Added
+
+- openapi-generator clients are detected after minification, by the
+  `Required parameter ... was null or undefined when calling` checks they
+  write before each call.
+- `"/x/{id}".replace("{id}", v)` and `.replace("{".concat("id", "}"), v)`
+  resolve to `/x/${id}` instead of an unknown call.
+
 ## [0.2.0] - 2026-09-20
 
 Large bundles are recovered instead of rejected. A script dense enough to

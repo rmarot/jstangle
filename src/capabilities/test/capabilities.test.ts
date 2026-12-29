@@ -69,6 +69,63 @@ describe('protocol and browser capability packs', () => {
     expect(result.clientRoutes.find((route) => route.path.rendered === '/admin')?.lazyAsset?.rendered).toBe('./admin.routes.js');
   });
 
+  test('joins child routes to their parents, through children and webpack lazy modules', async () => {
+	const result = await jstangle(`
+	  (self.webpackChunk = self.webpackChunk || []).push([[1], {
+		100: (e, t, n) => {
+		  const routes = [
+			{path: '', component: Shell, children: [
+			  {path: 'archive/jobs', loadChildren: () => n.e(7).then(n.bind(n, 300))},
+			  {path: 'auth', loadChildren: () => Promise.resolve().then(n.bind(n, 200))},
+			  {path: 'system', component: System, children: [{path: 'volumes', component: Volumes}, {path: ':id', component: Node}]},
+			]},
+			{path: '**', component: NotFound},
+		  ];
+		  const menu = [{id: 'ltfs-jobs', url: '/archive/jobs', component: 'ltfs'}];
+		},
+		200: (e, t, n) => {
+		  class Login {}
+		  Login.ROUTES = [{path: 'login', component: Login}, {path: 'password-reset/:token', component: Reset}];
+		},
+	  }]);
+	`, { profile: 'discovery-lite' });
+	const paths = result.clientRoutes.map((route) => route.path.rendered);
+	expect(paths).toEqual(expect.arrayContaining(['archive/jobs', 'auth', 'system', 'system/volumes', 'system/:id', 'auth/login', 'auth/password-reset/:token']));
+	expect(paths).not.toContain('login');
+	expect(paths).not.toContain('volumes');
+	expect(paths).not.toContain('ltfs-jobs');
+	expect(paths).not.toContain('**');
+  });
+
+  test('tells which module a lazy module\'s routes start from, and which modules a route loads', async () => {
+	const main = await jstangle(`
+	  (self.webpackChunk = self.webpackChunk || []).push([[1], {
+		100: (e, t, n) => {
+		  const routes = [
+			{path: 'archive/tapes', loadChildren: () => n.e(7).then(n.bind(n, 300))},
+			{path: 'auth', loadChildren: () => Promise.resolve().then(n.bind(n, 200))},
+		  ];
+		},
+		200: (e, t, n) => { Login.ROUTES = [{path: 'login', component: Login}]; },
+	  }]);
+	`, { profile: 'discovery-lite' });
+	const byPath = new Map(main.clientRoutes.map((route) => [route.path.rendered, route]));
+	expect(byPath.get('archive/tapes')?.mounts).toEqual(['300']);
+	expect(byPath.get('archive/tapes')?.module).toBe('100');
+	// Joined in the file: it starts from nothing outside it.
+	expect(byPath.get('auth/login')?.module).toBe('100');
+	const chunk = await jstangle(`
+	  (self.webpackChunk = self.webpackChunk || []).push([[7], {
+		300: (e, t, n) => {
+		  const routes = [{path: '', component: Tapes, children: [{path: 'browse/:id', component: Browse}, {path: 'ungrouped', component: Ungrouped}]}];
+		},
+	  }]);
+	`, { profile: 'discovery-lite' });
+	const ungrouped = chunk.clientRoutes.find((route) => route.path.rendered === 'ungrouped');
+	expect(ungrouped?.module).toBe('300');
+	expect(chunk.clientRoutes.find((route) => route.path.rendered === 'browse/:id')?.module).toBe('300');
+  });
+
   test('extracts Next, SvelteKit, middleware, and Ionic route signals', async () => {
 	const result = await jstangle(`
 	  self.__BUILD_MANIFEST = {'/dashboard':['static/chunks/dashboard.js']};

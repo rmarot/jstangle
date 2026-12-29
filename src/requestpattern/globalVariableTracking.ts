@@ -392,7 +392,9 @@ export function getTrackedVariablesMap(): TrackedVariableMap {
         state.trackedVariablesFinalized = true;
     }
 
-    const map: TrackedVariableMap = {};
+    // No prototype: a placeholder such as ${x.constructor} must not find
+    // Object.prototype members (Object has a length and no slice).
+    const map: TrackedVariableMap = Object.create(null);
     for (const [key, values] of trackedVariables()) {
         map[key] = [...values];
     }
