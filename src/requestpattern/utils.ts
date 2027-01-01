@@ -240,7 +240,7 @@ export function collectAPIUrls(path: NodePath): string[] {
  * Normalize template variables in a string for deduplication purposes.
  * Replaces ${...} with ${X} to treat all template variables as equivalent.
  */
-function normalizeTemplateVars(value: string): string {
+export function normalizeTemplateVars(value: string): string {
     return value.replace(/\$\{[^}]*\}/g, '${X}');
 }
 
